@@ -309,12 +309,12 @@ const char index_html[] PROGMEM = R"rawliteral(
         }
 
         .action-btn:hover {
-            background: rgba(37, 99, 235, 0.25) !important;
-            border-color: rgba(37, 99, 235, 0.5) !important;
-            color: #93c5fd !important;
+            background: rgba(37, 99, 235, 1) !important;
+            box-shadow: 0 12px 30px rgba(37, 99, 235, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
+            transform: translateY(-2px);
         }
         .action-btn:active {
-            transform: scale(0.95);
+            transform: translateY(0) scale(0.95);
         }
         .spinning {
             animation: spin 0.8s linear infinite;
@@ -335,25 +335,6 @@ const char index_html[] PROGMEM = R"rawliteral(
                     <span>Device IP:</span>
                     <span class="badge" id="ipAddress">192.168.4.1</span>
                 </div>
-                <button id="refreshBtn" class="action-btn" style="
-                    display: flex;
-                    align-items: center;
-                    gap: 6px;
-                    background: rgba(37, 99, 235, 0.1);
-                    border: 1px solid rgba(37, 99, 235, 0.2);
-                    color: #60a5fa;
-                    padding: 5px 12px;
-                    border-radius: 8px;
-                    font-size: 0.78rem;
-                    font-weight: 600;
-                    cursor: pointer;
-                    transition: all 0.2s ease;
-                ">
-                    <svg viewBox="0 0 24 24" style="width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.5; transition: transform 0.6s ease;" id="refreshIcon">
-                        <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l.73-.73"/>
-                    </svg>
-                    <span>Refresh Status</span>
-                </button>
             </div>
         </header>
 
@@ -361,6 +342,33 @@ const char index_html[] PROGMEM = R"rawliteral(
             <div class="subtitle" style="grid-column: 1/-1;">Loading configurations...</div>
         </div>
     </div>
+
+    <!-- Floating Action Button for Refreshing Status -->
+    <button id="refreshBtn" class="action-btn" style="
+        position: fixed;
+        bottom: 24px;
+        right: 24px;
+        z-index: 1000;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: rgba(37, 99, 235, 0.9);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+        backdrop-filter: blur(12px);
+        color: #ffffff;
+        padding: 12px 20px;
+        border-radius: 50px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    ">
+        <svg viewBox="0 0 24 24" style="width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.5; transition: transform 0.6s ease;" id="refreshIcon">
+            <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l.73-.73"/>
+        </svg>
+        <span>GPIO Pins</span>
+    </button>
 
     <script>
         // Config-driven Dashboard Engine
@@ -406,7 +414,7 @@ const char index_html[] PROGMEM = R"rawliteral(
                             } finally {
                                 setTimeout(() => {
                                     refreshIcon.classList.remove('spinning');
-                                    refreshBtn.querySelector('span').textContent = 'Refresh Status';
+                                    refreshBtn.querySelector('span').textContent = 'GPIO Pins';
                                 }, 600);
                             }
                         });
