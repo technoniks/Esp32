@@ -26,6 +26,13 @@ void handleConfig() {
     json += "\"label\":\"" + devices[i].label + "\",";
     json += "\"type\":" + String((int)devices[i].type) + ",";
     json += "\"pin\":" + String(devices[i].pin) + ",";
+    if (devices[i].type == TYPE_ACCELEROMETER) {
+      json += "\"pinY\":" + String(devices[i].pinY) + ",";
+      json += "\"pinZ\":" + String(devices[i].pinZ) + ",";
+      json += "\"deadband\":" + String(devices[i].deadband) + ",";
+    } else if (devices[i].type == TYPE_SONAR) {
+      json += "\"pinY\":" + String(devices[i].pinY) + ",";
+    }
     json += "\"pwm\":" + String(devices[i].pwm ? "true" : "false") + ",";
     json += "\"state\":" + String(devices[i].state ? "true" : "false") + ",";
     json += "\"value\":" + String(devices[i].pwmValue) + ",";
@@ -42,16 +49,42 @@ void handleStatus() {
   String json = "[";
   for (int i = 0; i < deviceCount; i++) {
     // Perform dynamic connection detection (takes ~10us, completely flicker-free)
-    devices[i].isConnected = detectConnection(devices[i].pin);
-    if (devices[i].type == TYPE_SWITCH || !devices[i].pwm) {
+    if (devices[i].type == TYPE_ACCELEROMETER) {
+      bool connX = detectConnection(devices[i].pin);
+      bool connY = (devices[i].pinY == -1 || detectConnection(devices[i].pinY));
+      bool connZ = (devices[i].pinZ == -1 || detectConnection(devices[i].pinZ));
+      devices[i].isConnected = connX && connY && connZ;
+
+      pinMode(devices[i].pin, INPUT);
+      if (devices[i].pinY != -1) pinMode(devices[i].pinY, INPUT);
+      if (devices[i].pinZ != -1) pinMode(devices[i].pinZ, INPUT);
+    } else if (devices[i].type == TYPE_SONAR) {
+      bool connTrig = detectConnection(devices[i].pin);
+      bool connEcho = (devices[i].pinY == -1 || detectConnection(devices[i].pinY));
+      devices[i].isConnected = connTrig && connEcho;
+
       pinMode(devices[i].pin, OUTPUT);
+      if (devices[i].pinY != -1) pinMode(devices[i].pinY, INPUT);
+    } else {
+      devices[i].isConnected = detectConnection(devices[i].pin);
+      if (devices[i].type == TYPE_SWITCH || !devices[i].pwm) {
+        pinMode(devices[i].pin, OUTPUT);
+      }
+      updatePhysicalHardware(devices[i]);
     }
-    updatePhysicalHardware(devices[i]);
 
     json += "{";
     json += "\"id\":\"" + devices[i].id + "\",";
     json += "\"state\":" + String(devices[i].state ? "true" : "false") + ",";
     json += "\"value\":" + String(devices[i].pwmValue) + ",";
+    if (devices[i].type == TYPE_ACCELEROMETER) {
+      json += "\"accX\":" + String(devices[i].accX) + ",";
+      json += "\"accY\":" + String(devices[i].accY) + ",";
+      json += "\"accZ\":" + String(devices[i].accZ) + ",";
+      json += "\"deadband\":" + String(devices[i].deadband) + ",";
+    } else if (devices[i].type == TYPE_SONAR) {
+      json += "\"distance\":" + String(devices[i].distance) + ",";
+    }
     json += "\"connected\":" + String(devices[i].isConnected ? "true" : "false");
     json += "}";
     if (i < deviceCount - 1) json += ",";
@@ -81,9 +114,22 @@ void handleControl() {
     return;
   }
 
-  if (devices[targetIdx].type == TYPE_BUTTON || devices[targetIdx].type == TYPE_SENSOR) {
+  if (devices[targetIdx].type == TYPE_BUTTON || devices[targetIdx].type == TYPE_SENSOR || devices[targetIdx].type == TYPE_SONAR) {
     server.send(400, "application/json", "{\"error\":\"Device is read-only input\"}");
     return;
+  }
+
+  if (devices[targetIdx].type == TYPE_ACCELEROMETER && !server.hasArg("deadband")) {
+    server.send(400, "application/json", "{\"error\":\"Device is read-only input\"}");
+    return;
+  }
+
+  // Handle deadband change for accelerometer
+  if (devices[targetIdx].type == TYPE_ACCELEROMETER && server.hasArg("deadband")) {
+    int db = server.arg("deadband").toInt();
+    if (db >= 0 && db <= 500) {
+      devices[targetIdx].deadband = db;
+    }
   }
 
   // Handle state change (on / off)
@@ -117,8 +163,11 @@ void handleControl() {
   // Return updated status for single device
   String response = "{\"id\":\"" + devices[targetIdx].id + "\","
                     "\"state\":" + String(devices[targetIdx].state ? "true" : "false") + ","
-                    "\"value\":" + String(devices[targetIdx].pwmValue) + ","
-                    "\"connected\":" + String(devices[targetIdx].isConnected ? "true" : "false") + "}";
+                    "\"value\":" + String(devices[targetIdx].pwmValue) + ",";
+  if (devices[targetIdx].type == TYPE_ACCELEROMETER) {
+    response += "\"deadband\":" + String(devices[targetIdx].deadband) + ",";
+  }
+  response += "\"connected\":" + String(devices[targetIdx].isConnected ? "true" : "false") + "}";
   server.send(200, "application/json", response);
 }
 

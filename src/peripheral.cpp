@@ -7,6 +7,19 @@ void updatePhysicalHardware(Peripheral& dev) {
     return;
   }
 
+  if (dev.type == TYPE_ACCELEROMETER) {
+    pinMode(dev.pin, INPUT);
+    if (dev.pinY != -1) pinMode(dev.pinY, INPUT);
+    if (dev.pinZ != -1) pinMode(dev.pinZ, INPUT);
+    return;
+  }
+
+  if (dev.type == TYPE_SONAR) {
+    pinMode(dev.pin, OUTPUT);
+    if (dev.pinY != -1) pinMode(dev.pinY, INPUT);
+    return;
+  }
+
   if (dev.pwm) {
     // analogWrite on ESP32 dynamically sets up and re-attaches the LEDC channel
     analogWrite(dev.pin, dev.state ? dev.pwmValue : 0);
@@ -17,6 +30,12 @@ void updatePhysicalHardware(Peripheral& dev) {
 }
 
 bool detectConnection(int pin) {
+  // ESP32 input-only pins (34-39) do not support output mode.
+  // Attempting to drive them as OUTPUT triggers hardware errors; we assume they are connected.
+  if (pin >= 34 && pin <= 39) {
+    return true;
+  }
+
   // Disable any strapping registers/pulls first
   gpio_pullup_dis((gpio_num_t)pin);
   gpio_pulldown_dis((gpio_num_t)pin);

@@ -9,13 +9,14 @@
 // Add, remove, or modify devices in this list. Pin setup and server routes will
 // adapt automatically!
 Peripheral devicesConfig[] = {
-    {"Status LED (PWM)", TYPE_LED, 2, true, false, 128},
-    {"Built-in LED", TYPE_LED, 5, true, false, 0},
-    {"Relay Control", TYPE_RELAY, 18, false, false, 0},
-    {"Fan Speed (PWM)", TYPE_FAN, 5, true, false, 100},
-    {"Garage Switch", TYPE_SWITCH, 19, false, false, 0},
-    {"User Button", TYPE_BUTTON, 4, false, false, 0},
-    {"Motion Sensor", TYPE_SENSOR, 12, false, false, 0}};
+    // {"Green LED (PWM)", TYPE_LED, 2, false, false, 128},
+    // {"Red LED", TYPE_LED, 4, false, false, 0},
+    // {"Red (PWM)", TYPE_LED, 5, false, false, 100},
+    // {"GPIO 18", TYPE_LED, 18, false, false, 0},
+    // {"GPIO 19", TYPE_LED, 19, false, false, 0},
+    // {"Yellow LED", TYPE_LED, 21, false, false, 0},
+    // {"3-Axis Accelerometer", TYPE_ACCELEROMETER, 34, 35, 32},
+    {"Ultrasonic Sonar", TYPE_SONAR, 34, 35}};
 
 void setup() {
   // Initialize the dynamic framework. Array size is automatically inferred!

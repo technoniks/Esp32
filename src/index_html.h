@@ -319,6 +319,63 @@ const char index_html[] PROGMEM = R"rawliteral(
         .spinning {
             animation: spin 0.8s linear infinite;
         }
+
+        /* Sonar Radar sweep animation */
+        @keyframes radar-sweep-anim {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        /* 3D scene and accelerometer visualization */
+        .scene3d {
+            perspective: 600px;
+            width: 100%;
+            height: 120px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin-top: 10px;
+            margin-bottom: 10px;
+        }
+        .surface3d {
+            width: 150px;
+            height: 90px;
+            background: linear-gradient(135deg, rgba(37, 99, 235, 0.8), rgba(29, 78, 216, 0.8));
+            border-radius: 14px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 12px 25px rgba(0, 0, 0, 0.5), inset 0 1px 2px rgba(255, 255, 255, 0.3);
+            transform-style: preserve-3d;
+            transform: rotateX(0deg) rotateY(0deg);
+            transition: transform 0.12s ease-out;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+        .surface-grid {
+            position: absolute;
+            top: 8px; left: 8px; right: 8px; bottom: 8px;
+            border: 1px dashed rgba(255, 255, 255, 0.25);
+            border-radius: 8px;
+            pointer-events: none;
+        }
+        .bubble {
+            width: 16px;
+            height: 16px;
+            background: #ffffff;
+            border-radius: 50%;
+            box-shadow: 0 0 12px #ffffff, 0 0 4px rgba(255, 255, 255, 0.8);
+            transition: transform 0.12s ease-out;
+            pointer-events: none;
+        }
+        .calib-btn:hover {
+            background: rgba(255, 255, 255, 0.08) !important;
+            border-color: var(--primary) !important;
+            color: #ffffff !important;
+        }
+        .calib-btn:active {
+            transform: scale(0.98);
+        }
         @keyframes spin {
             from { transform: rotate(0deg); }
             to { transform: rotate(360deg); }
@@ -376,6 +433,13 @@ const char index_html[] PROGMEM = R"rawliteral(
             constructor(containerId) {
                 this.container = document.getElementById(containerId);
                 this.devices = {}; // Map of id -> DOM elements & states
+                this.calibration = {};
+                try {
+                    const stored = localStorage.getItem('esp32_accel_calibration');
+                    if (stored) this.calibration = JSON.parse(stored);
+                } catch(e) {
+                    console.error("Failed to load calibration:", e);
+                }
             }
 
             async init() {
@@ -406,7 +470,7 @@ const char index_html[] PROGMEM = R"rawliteral(
                                 if (statusRes.ok) {
                                     const states = await statusRes.json();
                                     states.forEach(status => {
-                                        this.updateUI(status.id, status.state, status.value, status.connected);
+                                        this.updateUI(status.id, status.state, status.value, status.connected, status.accX, status.accY, status.accZ, status.deadband, status.distance);
                                     });
                                 }
                             } catch (err) {
@@ -419,6 +483,21 @@ const char index_html[] PROGMEM = R"rawliteral(
                             }
                         });
                     }
+
+                    // Start automatic status polling (250ms for responsive 3D visuals)
+                    setInterval(async () => {
+                        try {
+                            const statusRes = await fetch('/api/status');
+                            if (statusRes.ok) {
+                                const states = await statusRes.json();
+                                states.forEach(status => {
+                                    this.updateUI(status.id, status.state, status.value, status.connected, status.accX, status.accY, status.accZ, status.deadband, status.distance);
+                                });
+                            }
+                        } catch (err) {
+                            console.error("Auto-poll status error:", err);
+                        }
+                    }, 250);
                 } catch (err) {
                     console.error("Initialization error:", err);
                     this.container.innerHTML = `<div class="error">Failed to connect to dashboard server: ${err.message}</div>`;
@@ -432,6 +511,8 @@ const char index_html[] PROGMEM = R"rawliteral(
                 else if (device.type === 3) typeClass = 'fan-card';
                 else if (device.type === 4) typeClass = 'button-card';
                 else if (device.type === 6) typeClass = 'sensor-card';
+                else if (device.type === 7) typeClass = 'accelerometer-card';
+                else if (device.type === 8) typeClass = 'sonar-card';
                 
                 card.className = `card peripheral-card ${typeClass}`;
                 card.id = `card-${device.id}`;
@@ -476,6 +557,85 @@ const char index_html[] PROGMEM = R"rawliteral(
                             <span id="sensor-status-${device.id}" style="font-size: 1.1rem; font-weight: 700; color: var(--text-muted);">Idle</span>
                         </div>
                     `;
+                } else if (device.type === 7) {
+                    bodyHtml = `
+                        <div class="accelerometer-body" style="width: 100%; display: flex; flex-direction: column; align-items: center; gap: 15px; margin-top: 10px;">
+                            <div style="display: flex; width: 100%; justify-content: space-around; font-size: 0.8rem; font-weight: 600; color: var(--text-muted);">
+                                <div style="text-align: center;">
+                                    <div style="color: #ef4444; font-size: 0.75rem;">X (Pitch)</div>
+                                    <div id="accX-${device.id}" class="badge" style="margin-top: 4px; font-size: 0.85rem; font-weight: 700; background: rgba(239, 68, 68, 0.1); color: #fca5a5;">0</div>
+                                </div>
+                                <div style="text-align: center;">
+                                    <div style="color: #10b981; font-size: 0.75rem;">Y (Roll)</div>
+                                    <div id="accY-${device.id}" class="badge" style="margin-top: 4px; font-size: 0.85rem; font-weight: 700; background: rgba(16, 185, 129, 0.1); color: #a7f3d0;">0</div>
+                                </div>
+                                <div style="text-align: center;">
+                                    <div style="color: #3b82f6; font-size: 0.75rem;">Z (Yaw/G)</div>
+                                    <div id="accZ-${device.id}" class="badge" style="margin-top: 4px; font-size: 0.85rem; font-weight: 700; background: rgba(59, 130, 246, 0.1); color: #bfdbfe;">0</div>
+                                </div>
+                            </div>
+                            
+                            <div class="scene3d">
+                                <div class="surface3d" id="surface-${device.id}">
+                                    <div class="surface-grid"></div>
+                                    <div class="bubble" id="bubble-${device.id}"></div>
+                                </div>
+                            </div>
+
+                            <div class="slider-group" style="width: 100%; text-align: left; margin-top: 5px;">
+                                <div class="slider-info" style="display: flex; justify-content: space-between; margin-bottom: 6px;">
+                                    <span class="label" style="font-size: 0.72rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">Deadband Threshold</span>
+                                    <span class="value" id="db-val-${device.id}" style="font-size: 0.8rem; font-weight: 700; color: var(--text);">${device.deadband || 25} pt</span>
+                                </div>
+                                <input type="range" min="0" max="150" value="${device.deadband || 25}" class="pwm-slider" id="db-slider-${device.id}">
+                            </div>
+
+                            <button class="calib-btn" id="calib-${device.id}" style="
+                                background: rgba(255, 255, 255, 0.03);
+                                border: 1px solid var(--border);
+                                color: var(--text-muted);
+                                padding: 8px 18px;
+                                border-radius: 12px;
+                                font-size: 0.8rem;
+                                font-weight: 600;
+                                cursor: pointer;
+                                transition: all 0.25s ease;
+                                width: 100%;
+                                outline: none;
+                            ">Calibrate Level</button>
+                        </div>
+                    `;
+                } else if (device.type === 8) {
+                    bodyHtml = `
+                        <div class="sonar-body" style="width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 15px; margin: auto; position: relative;">
+                            <!-- Radar Scanning Animation -->
+                            <div class="radar-container" style="
+                                width: 90px;
+                                height: 90px;
+                                border-radius: 50%;
+                                border: 2px solid rgba(16, 185, 129, 0.2);
+                                display: flex;
+                                align-items: center;
+                                justify-content: center;
+                                position: relative;
+                                overflow: hidden;
+                                background: rgba(16, 185, 129, 0.02);
+                            ">
+                                <div class="radar-sweep" style="
+                                    position: absolute;
+                                    width: 100%;
+                                    height: 100%;
+                                    background: conic-gradient(from 0deg, rgba(16, 185, 129, 0.4) 0deg, transparent 90deg);
+                                    border-radius: 50%;
+                                    animation: radar-sweep-anim 2s linear infinite;
+                                    transform-origin: center;
+                                    pointer-events: none;
+                                "></div>
+                                <span id="sonar-val-${device.id}" style="font-size: 1.6rem; font-weight: 800; color: var(--active); text-shadow: 0 0 10px var(--active-glow); z-index: 2;">--</span>
+                            </div>
+                            <span style="font-size: 0.75rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;">Distance</span>
+                        </div>
+                    `;
                 } else {
                     bodyHtml = `
                         <label class="toggle-switch">
@@ -485,12 +645,16 @@ const char index_html[] PROGMEM = R"rawliteral(
                     `;
                 }
 
+                const gpioLabel = device.type === 7 
+                    ? `GPIO ${device.pin},${device.pinY},${device.pinZ}` 
+                    : (device.type === 8 ? `GPIO ${device.pin},${device.pinY}` : `GPIO ${device.pin}`);
+
                 card.innerHTML = `
                     <div class="card-header">
                         <div style="text-align: left; display: flex; flex-direction: column; gap: 2px;">
                             <h3>${device.label}</h3>
                             <span class="gpio-status" style="font-size: 0.72rem; color: ${device.connected ? '#10b981' : '#f59e0b'}; font-weight: 600; letter-spacing: 0.3px;">
-                                ${device.connected ? '●' : '▲'} GPIO ${device.pin} ${device.connected ? 'Connected' : 'Floating'}
+                                ${device.connected ? '●' : '▲'} ${gpioLabel} ${device.connected ? 'Connected' : 'Floating'}
                             </span>
                         </div>
                         <span class="status-badge" id="badge-${device.id}">Off</span>
@@ -508,6 +672,8 @@ const char index_html[] PROGMEM = R"rawliteral(
                     state: device.state,
                     value: device.value || 0,
                     pin: device.pin,
+                    pinY: device.pinY,
+                    pinZ: device.pinZ,
                     gpioStatus: card.querySelector('.gpio-status'),
                     btn: card.querySelector(`#btn-${device.id}`),
                     badge: card.querySelector(`#badge-${device.id}`),
@@ -515,13 +681,21 @@ const char index_html[] PROGMEM = R"rawliteral(
                     valDisplay: card.querySelector(`#val-${device.id}`),
                     toggleInput: card.querySelector(`#toggle-${device.id}`),
                     sensorIcon: card.querySelector(`#sensor-icon-${device.id}`),
-                    sensorStatus: card.querySelector(`#sensor-status-${device.id}`)
+                    sensorStatus: card.querySelector(`#sensor-status-${device.id}`),
+                    lblX: card.querySelector(`#accX-${device.id}`),
+                    lblY: card.querySelector(`#accY-${device.id}`),
+                    lblZ: card.querySelector(`#accZ-${device.id}`),
+                    surface: card.querySelector(`#surface-${device.id}`),
+                    bubble: card.querySelector(`#bubble-${device.id}`),
+                    dbSlider: card.querySelector(`#db-slider-${device.id}`),
+                    dbValDisplay: card.querySelector(`#db-val-${device.id}`),
+                    lblSonar: card.querySelector(`#sonar-val-${device.id}`)
                 };
 
                 const cached = this.devices[device.id];
 
                 // Initial UI state setup
-                this.updateUI(device.id, device.state, device.value, device.connected);
+                this.updateUI(device.id, device.state, device.value, device.connected, device.accX, device.accY, device.accZ, device.deadband, device.distance);
 
                 // Bind Event Listeners
                 if (device.type === 0 || device.type === 3) {
@@ -540,6 +714,55 @@ const char index_html[] PROGMEM = R"rawliteral(
                     }
                 } else if (device.type === 4 || device.type === 6) {
                     // Read-only inputs (no controller listeners)
+                } else if (device.type === 7) {
+                    const calibBtn = card.querySelector(`#calib-${device.id}`);
+                    if (calibBtn) {
+                        calibBtn.addEventListener('click', () => {
+                            const lastX = parseInt(card.querySelector(`#accX-${device.id}`).textContent) || 1875;
+                            const lastY = parseInt(card.querySelector(`#accY-${device.id}`).textContent) || 1875;
+                            const lastZ = parseInt(card.querySelector(`#accZ-${device.id}`).textContent) || 1875;
+                            
+                            this.calibration[device.id] = { x: lastX, y: lastY, z: lastZ };
+                            localStorage.setItem('esp32_accel_calibration', JSON.stringify(this.calibration));
+                            
+                            const originalText = calibBtn.textContent;
+                            calibBtn.textContent = 'Calibrated!';
+                            calibBtn.style.borderColor = 'var(--active)';
+                            calibBtn.style.color = 'var(--active)';
+                            calibBtn.style.background = 'rgba(16, 185, 129, 0.05)';
+                            setTimeout(() => {
+                                calibBtn.textContent = originalText;
+                                calibBtn.style.borderColor = '';
+                                calibBtn.style.color = '';
+                                calibBtn.style.background = '';
+                            }, 1500);
+                        });
+                    }
+
+                    const dbSlider = card.querySelector(`#db-slider-${device.id}`);
+                    const dbValDisplay = card.querySelector(`#db-val-${device.id}`);
+                    if (dbSlider) {
+                        let dbDebounceTimer;
+                        dbSlider.addEventListener('input', (e) => {
+                            const val = parseInt(e.target.value);
+                            dbValDisplay.textContent = val + ' pt';
+                            
+                            clearTimeout(dbDebounceTimer);
+                            dbDebounceTimer = setTimeout(async () => {
+                                try {
+                                    const res = await fetch(`/api/control?id=${device.id}&deadband=${val}`);
+                                    if (res.ok) {
+                                        const data = await res.json();
+                                        cached.deadband = data.deadband;
+                                    }
+                                } catch (err) {
+                                    console.error("Deadband update error:", err);
+                                }
+                            }, 100);
+                        });
+                    }
+                } else if (device.type === 8) {
+                    // Read-only Sonar sensor inputs
                 } else {
                     cached.toggleInput.addEventListener('change', () => {
                         this.toggleSwitch(device.id, cached.toggleInput.checked);
@@ -547,19 +770,97 @@ const char index_html[] PROGMEM = R"rawliteral(
                 }
             }
 
-            updateUI(id, state, value, connected) {
+            updateUI(id, state, value, connected, accX, accY, accZ, deadband, distance) {
                 const dev = this.devices[id];
                 if (!dev) return;
 
                 dev.state = state;
                 dev.value = value;
                 
+                if (deadband !== undefined) {
+                    dev.deadband = deadband;
+                    if (dev.dbSlider && document.activeElement !== dev.dbSlider) {
+                        dev.dbSlider.value = deadband;
+                    }
+                    if (dev.dbValDisplay) {
+                        dev.dbValDisplay.textContent = deadband + ' pt';
+                    }
+                }
+                
                 if (connected !== undefined && dev.gpioStatus) {
-                    dev.gpioStatus.textContent = `${connected ? '●' : '▲'} GPIO ${dev.pin} ${connected ? 'Connected' : 'Floating'}`;
+                    const gpioLabel = dev.type === 7 
+                        ? `GPIO ${dev.pin},${dev.pinY},${dev.pinZ}` 
+                        : (dev.type === 8 ? `GPIO ${dev.pin},${dev.pinY}` : `GPIO ${dev.pin}`);
+                    dev.gpioStatus.textContent = `${connected ? '●' : '▲'} ${gpioLabel} ${connected ? 'Connected' : 'Floating'}`;
                     dev.gpioStatus.style.color = connected ? '#10b981' : '#f59e0b';
                 }
 
-                if (dev.type === 4 || dev.type === 6) {
+                if (dev.type === 8) {
+                    const currentDist = distance !== undefined ? distance : -1;
+                    if (dev.lblSonar) {
+                        if (currentDist === -1) {
+                            dev.lblSonar.textContent = "Out";
+                            dev.lblSonar.style.color = "var(--text-muted)";
+                            if (dev.badge) dev.badge.textContent = "Out of Range";
+                        } else {
+                            dev.lblSonar.textContent = currentDist + " cm";
+                            dev.lblSonar.style.color = "var(--active)";
+                            if (dev.badge) dev.badge.textContent = "Detecting";
+                        }
+                    }
+                    if (dev.badge) {
+                        if (currentDist === -1) {
+                            dev.badge.classList.remove('active');
+                            dev.badge.style.color = 'var(--text-muted)';
+                            dev.badge.style.background = 'rgba(255, 255, 255, 0.05)';
+                        } else {
+                            dev.badge.classList.add('active');
+                            dev.badge.style.color = 'var(--active)';
+                            dev.badge.style.background = 'rgba(16, 185, 129, 0.1)';
+                        }
+                    }
+                } else if (dev.type === 7) {
+                    const currentX = accX !== undefined ? accX : 0;
+                    const currentY = accY !== undefined ? accY : 0;
+                    const currentZ = accZ !== undefined ? accZ : 0;
+
+                    if (dev.lblX) dev.lblX.textContent = currentX;
+                    if (dev.lblY) dev.lblY.textContent = currentY;
+                    if (dev.lblZ) dev.lblZ.textContent = currentZ;
+
+                    const calib = this.calibration[id] || { x: 1875, y: 1875, z: 1875 };
+                    const dx = currentX - calib.x;
+                    const dy = currentY - calib.y;
+
+                    const sensitivity = 400;
+                    const pitch = Math.atan(dx / sensitivity) * (180 / Math.PI);
+                    const roll = Math.atan(dy / sensitivity) * (180 / Math.PI);
+
+                    if (dev.surface) {
+                        dev.surface.style.transform = `rotateX(${-pitch}deg) rotateY(${roll}deg)`;
+                    }
+
+                    if (dev.bubble) {
+                        const maxTravel = 35;
+                        const bx = Math.min(Math.max(-roll * 0.8, -maxTravel), maxTravel);
+                        const by = Math.min(Math.max(-pitch * 0.8, -maxTravel), maxTravel);
+                        dev.bubble.style.transform = `translate(${bx}px, ${by}px)`;
+                    }
+
+                    if (dev.badge) {
+                        const isTilted = Math.abs(pitch) > 4 || Math.abs(roll) > 4;
+                        dev.badge.textContent = isTilted ? 'Tilted' : 'Level';
+                        if (isTilted) {
+                            dev.badge.classList.add('active');
+                            dev.badge.style.color = 'var(--active)';
+                            dev.badge.style.background = 'rgba(16, 185, 129, 0.1)';
+                        } else {
+                            dev.badge.classList.remove('active');
+                            dev.badge.style.color = 'var(--text-muted)';
+                            dev.badge.style.background = 'rgba(255, 255, 255, 0.05)';
+                        }
+                    }
+                } else if (dev.type === 4 || dev.type === 6) {
                     if (state) {
                         dev.badge.textContent = dev.type === 4 ? 'Pressed' : 'Active';
                         dev.badge.classList.add('active');
@@ -612,7 +913,7 @@ const char index_html[] PROGMEM = R"rawliteral(
                 const dev = this.devices[id];
                 if (!dev) return;
                 
-                if (dev.type === 4 || dev.type === 6) return;
+                if (dev.type === 4 || dev.type === 6 || dev.type === 7) return;
 
                 if (state) {
                     dev.badge.textContent = 'On';
